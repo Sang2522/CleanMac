@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 
 
 # ---- Version / update channel ----
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.9.0"
 IS_WINDOWS = sys.platform == "win32"
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 HOME = Path.home()
@@ -4117,20 +4117,281 @@ def _scan_windows_apps() -> List[Dict[str, object]]:
     return rows
 
 
+# ---- Windows: app Store / AppX cài sẵn (bloatware) ----
+
+# Tên gói (hoặc tiền tố kết thúc bằng "*") → tên hiển thị. Gỡ an toàn, được chọn sẵn khi bấm "Chọn app rác".
+WIN_BLOATWARE: Dict[str, str] = {
+    "Microsoft.BingNews": "Microsoft News (Tin tức)",
+    "Microsoft.BingWeather": "MSN Thời tiết",
+    "Microsoft.BingFinance": "MSN Tài chính",
+    "Microsoft.BingSports": "MSN Thể thao",
+    "Microsoft.BingSearch": "Bing Search",
+    "Microsoft.BingTranslator": "Bing Translator",
+    "Microsoft.GetHelp": "Get Help (Trợ giúp)",
+    "Microsoft.Getstarted": "Tips (Mẹo)",
+    "Microsoft.MicrosoftSolitaireCollection": "Solitaire Collection",
+    "Microsoft.MicrosoftOfficeHub": "Microsoft 365 (Office Hub)",
+    "Microsoft.People": "People (Danh bạ)",
+    "Microsoft.WindowsFeedbackHub": "Feedback Hub",
+    "Microsoft.WindowsMaps": "Bản đồ",
+    "Microsoft.ZuneVideo": "Phim & TV",
+    "Microsoft.MixedReality.Portal": "Mixed Reality Portal",
+    "Microsoft.Microsoft3DViewer": "3D Viewer",
+    "Microsoft.Print3D": "Print 3D",
+    "Microsoft.3DBuilder": "3D Builder",
+    "Microsoft.SkypeApp": "Skype",
+    "Microsoft.Messaging": "Messaging",
+    "Microsoft.OneConnect": "Mobile Plans",
+    "Microsoft.Wallet": "Microsoft Pay",
+    "Microsoft.549981C3F5F10": "Cortana",
+    "Microsoft.WindowsCommunicationsApps": "Mail & Calendar (đã ngừng hỗ trợ)",
+    "Microsoft.PowerAutomateDesktop": "Power Automate",
+    "Microsoft.Windows.DevHome": "Dev Home",
+    "Microsoft.Office.OneNote": "OneNote for Windows 10",
+    "Microsoft.Office.Sway": "Sway",
+    "Microsoft.MicrosoftJournal": "Microsoft Journal",
+    "Microsoft.NetworkSpeedTest": "Network Speed Test",
+    "Microsoft.News": "Microsoft News",
+    "Microsoft.MSPaint": "Paint 3D",
+    "MicrosoftTeams": "Teams (bản cá nhân)",
+    "MicrosoftCorporationII.MicrosoftFamily": "Microsoft Family Safety",
+    "Clipchamp.Clipchamp": "Clipchamp",
+    "king.com.*": "Candy Crush / game King",
+    "*CandyCrush*": "Candy Crush",
+    "*BubbleWitch*": "Bubble Witch",
+    "*MarchofEmpires*": "March of Empires",
+    "*HiddenCity*": "Hidden City",
+    "*Asphalt*": "Asphalt",
+    "*Disney*": "Disney+",
+    "*Facebook*": "Facebook",
+    "*Instagram*": "Instagram",
+    "*TikTok*": "TikTok",
+    "*Twitter*": "Twitter / X",
+    "*LinkedInforWindows*": "LinkedIn",
+    "AmazonVideo.PrimeVideo": "Prime Video",
+    "4DF9E0F8.Netflix": "Netflix",
+    "*Duolingo*": "Duolingo",
+    "*PandoraMedia*": "Pandora",
+    "*EclipseManager*": "Eclipse Manager",
+    "*ActiproSoftware*": "Actipro",
+    "*AdobePhotoshopExpress*": "Photoshop Express",
+    "*Flipboard*": "Flipboard",
+    "*Shazam*": "Shazam",
+    "*Royal Revolt*": "Royal Revolt",
+    "*Sling*": "Sling TV",
+    "*Wunderlist*": "Wunderlist",
+    "*DolbyAccess*": "Dolby Access (quảng cáo)",
+    "*McAfee*": "McAfee (bản dùng thử)",
+    "*Norton*": "Norton (bản dùng thử)",
+}
+
+# Nhiều người vẫn dùng — hiện nhãn TÙY CHỌN, không tự chọn
+WIN_OPTIONAL_APPX: Dict[str, str] = {
+    "Microsoft.XboxApp": "Xbox Console Companion",
+    "Microsoft.GamingApp": "Xbox",
+    "Microsoft.XboxGamingOverlay": "Xbox Game Bar",
+    "Microsoft.XboxGameOverlay": "Xbox Game Overlay",
+    "Microsoft.XboxSpeechToTextOverlay": "Xbox Speech To Text",
+    "Microsoft.XboxIdentityProvider": "Xbox Identity (cần cho game Xbox/Game Pass)",
+    "Microsoft.Xbox.TCUI": "Xbox TCUI",
+    "Microsoft.ZuneMusic": "Media Player / Groove",
+    "Microsoft.YourPhone": "Phone Link",
+    "Microsoft.Todos": "Microsoft To Do",
+    "Microsoft.MicrosoftStickyNotes": "Sticky Notes",
+    "Microsoft.WindowsSoundRecorder": "Ghi âm",
+    "Microsoft.WindowsAlarms": "Đồng hồ & Báo thức",
+    "Microsoft.WindowsCamera": "Camera",
+    "Microsoft.OutlookForWindows": "Outlook (mới)",
+    "Microsoft.Copilot": "Copilot",
+    "Microsoft.Windows.Ai.Copilot.Provider": "Copilot",
+    "MicrosoftCorporationII.QuickAssist": "Quick Assist",
+    "Microsoft.ScreenSketch": "Snipping Tool",
+    "Microsoft.Paint": "Paint",
+    "Microsoft.Windows.Photos": "Ảnh (Photos)",
+    "Microsoft.WindowsCalculator": "Máy tính",
+    "SpotifyAB.SpotifyMusic": "Spotify",
+    "MSTeams": "Microsoft Teams (công việc)",
+    "Microsoft.OneDriveSync": "OneDrive",
+}
+
+# Thành phần lõi — không bao giờ cho gỡ (Store, winget, Defender, codec, runtime, shell)
+WIN_APPX_NEVER = (
+    "Microsoft.WindowsStore", "Microsoft.StorePurchaseApp", "Microsoft.DesktopAppInstaller",
+    "Microsoft.VCLibs", "Microsoft.UI.Xaml", "Microsoft.NET.", "Microsoft.WindowsAppRuntime",
+    "Microsoft.Services.Store", "Microsoft.SecHealthUI", "Microsoft.WindowsTerminal",
+    "Microsoft.WindowsNotepad", "Microsoft.MicrosoftEdge", "Microsoft.Edge", "Microsoft.Win32WebViewHost",
+    "Microsoft.HEIFImageExtension", "Microsoft.HEVCVideoExtension", "Microsoft.VP9VideoExtensions",
+    "Microsoft.WebMediaExtensions", "Microsoft.WebpImageExtension", "Microsoft.RawImageExtension",
+    "Microsoft.AV1VideoExtension", "Microsoft.MPEG2VideoExtension", "Microsoft.DolbyAudioExtensions",
+    "Microsoft.AVCEncoderVideoExtension", "Microsoft.ApplicationCompatibilityEnhancements",
+    "Microsoft.WidgetsPlatformRuntime", "MicrosoftWindows.", "Microsoft.Windows.", "windows.",
+    "Microsoft.AAD.", "Microsoft.AccountsControl", "Microsoft.LockApp", "Microsoft.CredDialogHost",
+    "Microsoft.AsyncTextService", "Microsoft.BioEnrollment", "Microsoft.ECApp", "NcsiUwpApp",
+    "Microsoft.LanguageExperiencePack", "Microsoft.Language", "Microsoft.WindowsAppSDK",
+    "Microsoft.StartExperiencesApp", "Microsoft.DirectXRuntime", "Microsoft.Advertising.Xaml",
+)
+# Ngoại lệ trong nhóm "Microsoft.Windows." được phép gỡ
+WIN_APPX_ALLOW_PREFIXED = {"Microsoft.Windows.Photos", "Microsoft.Windows.DevHome", "Microsoft.Windows.Ai.Copilot.Provider"}
+
+
+def _appx_match(name: str, table: Dict[str, str]) -> Optional[str]:
+    import fnmatch
+
+    for pattern, label in table.items():
+        if "*" in pattern:
+            if fnmatch.fnmatch(name.lower(), pattern.lower()):
+                return label
+        elif name.lower() == pattern.lower():
+            return label
+    return None
+
+
+def _appx_protected(name: str) -> bool:
+    if name in WIN_APPX_ALLOW_PREFIXED:
+        return False
+    return any(name.lower().startswith(p.lower()) for p in WIN_APPX_NEVER)
+
+
+def _appx_pretty(name: str) -> str:
+    base = re.sub(r"^[0-9A-F]{8}\.", "", name)
+    base = re.sub(r"^(Microsoft(Corporation(II)?)?|MicrosoftWindows)\.", "", base)
+    base = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", base.replace(".", " "))
+    return base.strip() or name
+
+
+def _run_ps_json(script: str, timeout: int = 120) -> object:
+    exe = shutil.which("powershell") or shutil.which("powershell.exe") or "powershell.exe"
+    proc = subprocess.run(
+        [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+        capture_output=True,
+        timeout=timeout,
+        creationflags=_win_no_window(),
+    )
+    raw = proc.stdout.decode("utf-8", "replace").strip()
+    if not raw:
+        return []
+    data = json.loads(raw)
+    return data if isinstance(data, list) else [data]
+
+
+APPX_LIST_PS = (
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='SilentlyContinue';"
+    "Get-AppxPackage -PackageTypeFilter Main | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' } |"
+    " ForEach-Object { [pscustomobject]@{ Name=$_.Name; Full=$_.PackageFullName; Family=$_.PackageFamilyName;"
+    " Version=[string]$_.Version; Location=[string]$_.InstallLocation; NonRemovable=[bool]$_.NonRemovable;"
+    " Kind=[string]$_.SignatureKind } } | ConvertTo-Json -Compress"
+)
+
+
+def _appx_installed_names() -> Set[str]:
+    try:
+        return {str(p.get("Name")) for p in _run_ps_json(APPX_LIST_PS) if isinstance(p, dict)}  # type: ignore[union-attr]
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _scan_windows_appx() -> List[Dict[str, object]]:
+    try:
+        pkgs = _run_ps_json(APPX_LIST_PS)
+    except Exception:  # noqa: BLE001
+        return []
+    rows: List[Dict[str, object]] = []
+    seen: Set[str] = set()
+    for p in pkgs:  # type: ignore[union-attr]
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("Name") or "")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        bloat = _appx_match(name, WIN_BLOATWARE)
+        optional = None if bloat else _appx_match(name, WIN_OPTIONAL_APPX)
+        locked = bool(p.get("NonRemovable")) or (_appx_protected(name) and not bloat and not optional)
+        size = 0
+        loc = str(p.get("Location") or "")
+        if loc:
+            try:
+                size, _ = path_size(Path(loc), max_files=20_000)
+            except OSError:
+                size = 0
+        data_dir = LOCALAPPDATA / "Packages" / str(p.get("Family") or "_")
+        data_bytes = 0
+        left_rows = []
+        if data_dir.is_dir():
+            data_bytes, _ = path_size(data_dir, max_files=40_000)
+            left_rows.append({"path": str(data_dir), "bytes": data_bytes, "size_h": format_bytes(data_bytes)})
+        rows.append(
+            {
+                "id": f"APPX\\{name}",
+                "kind": "store",
+                "name": bloat or optional or _appx_pretty(name),
+                "version": str(p.get("Version") or ""),
+                "bundle_id": name,
+                "path": str(p.get("Full") or ""),
+                "publisher": "Microsoft Store" if str(p.get("Kind")) == "Store" else "Cài sẵn / AppX",
+                "bytes": size,
+                "size_h": format_bytes(size) if size else "—",
+                "leftovers": left_rows,
+                "leftover_bytes": data_bytes,
+                "leftover_h": format_bytes(data_bytes),
+                "total_bytes": size + data_bytes,
+                "system": False,
+                "locked": locked,
+                "bloat": bool(bloat),
+                "optional": bool(optional),
+                "selected": False,
+            }
+        )
+    return rows
+
+
+WIN_NO_REINSTALL_PS = r"""
+$cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+if (-not (Test-Path $cdm)) { New-Item -Path $cdm -ErrorAction SilentlyContinue | Out-Null }
+foreach ($n in 'SilentInstalledAppsEnabled','OemPreInstalledAppsEnabled','PreInstalledAppsEnabled','PreInstalledAppsEverEnabled','SystemPaneSuggestionsEnabled') {
+  Set-ItemProperty -Path $cdm -Name $n -Value 0 -Type DWord -Force -ErrorAction SilentlyContinue
+}
+$cc = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent'
+if (-not (Test-Path $cc)) { New-Item -Path $cc -Force -ErrorAction SilentlyContinue | Out-Null }
+Set-ItemProperty -Path $cc -Name 'DisableWindowsConsumerFeatures' -Value 1 -Type DWord -Force -ErrorAction SilentlyContinue
+"""
+
+
+def _appx_remove_lines(name: str) -> List[str]:
+    q = _ps_quote(name)
+    return [
+        f"try {{ Get-AppxPackage -AllUsers -Name {q} | Remove-AppxPackage -AllUsers -ErrorAction Stop }}"
+        f" catch {{ try {{ Get-AppxPackage -Name {q} | Remove-AppxPackage -ErrorAction SilentlyContinue }} catch {{ }} }}",
+        # Gỡ cả bản "provisioned" để Windows không tự cài lại cho tài khoản mới / sau cập nhật
+        f"try {{ Get-AppxProvisionedPackage -Online | Where-Object {{ $_.DisplayName -eq {q} }} |"
+        f" Remove-AppxProvisionedPackage -Online -AllUsers -ErrorAction Stop | Out-Null }}"
+        f" catch {{ try {{ Get-AppxProvisionedPackage -Online | Where-Object {{ $_.DisplayName -eq {q} }} |"
+        f" Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null }} catch {{ }} }}",
+    ]
+
+
 def scan_installed_apps() -> None:
     with STATE_LOCK:
         STATE["busy"] = True
         STATE["error"] = None
         STATE["status"] = "Đang đọc danh sách ứng dụng đã cài..."
     try:
-        rows = _scan_windows_apps() if IS_WINDOWS else _scan_mac_apps()
-        rows.sort(key=lambda r: -int(r.get("total_bytes") or 0))
+        if IS_WINDOWS:
+            rows = _scan_windows_apps()
+            with STATE_LOCK:
+                STATE["status"] = "Đang rà soát app Microsoft cài sẵn (Store/AppX)..."
+            rows += _scan_windows_appx()
+        else:
+            rows = _scan_mac_apps()
+        rows.sort(key=lambda r: (not r.get("bloat"), -int(r.get("total_bytes") or 0)))
         total = sum(int(r.get("total_bytes") or 0) for r in rows)
+        bloat = sum(1 for r in rows if r.get("bloat"))
+        extra = f" · {bloat} app rác mặc định của Windows" if bloat else ""
         with STATE_LOCK:
             STATE["apps"] = rows
             STATE["apps_scanned"] = True
             STATE["apps_rev"] = int(STATE.get("apps_rev") or 0) + 1  # type: ignore[arg-type]
-            STATE["status"] = f"Tìm thấy {len(rows)} ứng dụng — tổng {format_bytes(total)} (kể cả dữ liệu kèm theo)"
+            STATE["status"] = f"Tìm thấy {len(rows)} ứng dụng — tổng {format_bytes(total)} (kể cả dữ liệu kèm theo){extra}"
     except Exception as exc:  # noqa: BLE001
         with STATE_LOCK:
             STATE["error"] = f"Không đọc được danh sách ứng dụng: {exc}"
@@ -4244,7 +4505,13 @@ def _win_registry_key_exists(app_id: str) -> bool:
 
 
 def _uninstall_windows(apps: List[Dict[str, object]], remove_leftovers: bool) -> Tuple[int, List[str], List[str]]:
-    lines = ["$ErrorActionPreference = 'Continue'"]
+    lines = ["$ErrorActionPreference = 'Continue'", "$ProgressPreference = 'SilentlyContinue'"]
+    store = [a for a in apps if a.get("kind") == "store"]
+    apps = [a for a in apps if a.get("kind") != "store"]
+    for app in store:
+        lines += _appx_remove_lines(str(app["bundle_id"]))
+    if any(a.get("bloat") for a in store):
+        lines.append(WIN_NO_REINSTALL_PS)
     for app in apps:
         if app.get("msi"):
             exe, args = "msiexec.exe", f"/x {app['bundle_id']} /qb /norestart"
@@ -4272,6 +4539,14 @@ def _uninstall_windows(apps: List[Dict[str, object]], remove_leftovers: bool) ->
     removed: List[str] = []
     failed: List[str] = []
     freed = 0
+    if store:
+        still = _appx_installed_names()
+        for app in store:
+            if str(app["bundle_id"]) in still:
+                failed.append(f"{app['name']}: Windows không cho gỡ gói này")
+            else:
+                removed.append(str(app["name"]))
+                freed += int(app.get("total_bytes") or 0)
     for app in apps:
         if _win_registry_key_exists(str(app["id"])):
             failed.append(f"{app['name']}: trình gỡ cài đặt chưa hoàn tất hoặc đã bị hủy")
@@ -4294,7 +4569,7 @@ def uninstall_apps(ids: List[str], remove_leftovers: bool = True) -> None:
         STATE["error"] = None
         STATE["status"] = f"Đang gỡ {len(apps)} ứng dụng..."
     try:
-        apps = [a for a in apps if not (a.get("system") and not IS_WINDOWS)]
+        apps = [a for a in apps if not a.get("locked") and not (a.get("system") and not IS_WINDOWS)]
         if not apps:
             with STATE_LOCK:
                 STATE["error"] = "Không có ứng dụng hợp lệ để gỡ (app hệ thống bị bỏ qua)."
@@ -4421,6 +4696,9 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .hint.check { display: flex; gap: 6px; align-items: center; cursor: pointer; }
   .apps-footer { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
   button.danger { background: var(--danger); border-color: var(--danger); }
+  .badge.bloat { color: #9a3412; background: #ffedd5; }
+  .badge.opt { color: var(--muted); background: #eef2f6; }
+  .row.bloat { border-left: 3px solid #ea580c; }
   .empty { color: var(--muted); font-size: 13px; padding: 10px 2px; }
   @media (max-width: 800px) {
     .metrics, .perf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -4526,6 +4804,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <div class="toolbar">
       <h2>Gỡ cài đặt ứng dụng</h2>
       <div class="links">
+        <button id="appsBloatBtn" style="display:none" onclick="appsSelectBloat()">Chọn app rác Microsoft</button>
         <button onclick="appsSelectNone()">Bỏ chọn</button>
       </div>
     </div>
@@ -4699,15 +4978,22 @@ function renderApps(){
   }
   const apps = appsData.apps.filter(a => !q || `${a.name} ${a.publisher||''} ${a.bundle_id||''}`.toLowerCase().includes(q));
   const total = appsData.apps.reduce((s,a)=>s+Number(a.total_bytes||0),0);
-  document.getElementById('appsSummary').textContent = `${appsData.apps.length} ứng dụng · ${fmt(total)} (kể cả dữ liệu kèm theo)`;
+  const bloatN = appsData.apps.filter(a=>a.bloat && !a.locked).length;
+  document.getElementById('appsSummary').textContent = `${appsData.apps.length} ứng dụng · ${fmt(total)} (kể cả dữ liệu kèm theo)` + (bloatN ? ` · ${bloatN} app rác mặc định của Windows` : '');
+  const bloatBtn = document.getElementById('appsBloatBtn');
+  bloatBtn.style.display = bloatN ? '' : 'none';
+  bloatBtn.textContent = `Chọn ${bloatN} app rác Microsoft`;
   list.innerHTML = apps.length ? '' : '<div class="empty">Không có ứng dụng khớp.</div>';
   apps.forEach(a=>{
-    const locked = a.system && !win;
+    const locked = a.locked || (a.system && !win);
     const picked = appsPicked.has(a.id);
     const row = document.createElement('label');
-    row.className = 'row' + (picked ? ' selected' : '') + (locked ? ' locked' : '');
+    row.className = 'row' + (picked ? ' selected' : '') + (locked ? ' locked' : '') + (a.bloat ? ' bloat' : '');
     const badges = [
-      locked ? '<span class="badge sys">HỆ THỐNG · KHÓA</span>' : '',
+      locked ? `<span class="badge sys">${a.kind==='store' ? 'LÕI WINDOWS · KHÓA' : 'HỆ THỐNG · KHÓA'}</span>` : '',
+      a.bloat ? '<span class="badge bloat">RÁC MẶC ĐỊNH</span>' : '',
+      a.optional ? '<span class="badge opt">TÙY CHỌN</span>' : '',
+      (a.kind==='store' && !a.bloat && !a.optional && !locked) ? '<span class="badge opt">STORE</span>' : '',
       (a.system && win) ? '<span class="badge warn">THÀNH PHẦN DÙNG CHUNG</span>' : '',
       (a.leftovers||[]).length ? `<span class="badge apps">${a.leftovers.length} MỤC THỪA</span>` : ''
     ].join('');
@@ -4746,6 +5032,10 @@ function renderAppsFooter(){
 }
 
 function appsSelectNone(){ appsPicked.clear(); renderApps(); }
+function appsSelectBloat(){
+  appsData.apps.filter(a=>a.bloat && !a.locked).forEach(a=>appsPicked.add(a.id));
+  renderApps();
+}
 
 async function loadApps(){
   await api('/api/apps/scan', {method:'POST', body:'{}'});
@@ -4757,8 +5047,11 @@ async function uninstallApps(){
   if(!picked.length) return;
   const leftovers = document.getElementById('appsLeftovers').checked;
   const names = picked.slice(0,8).map(a=>'• '+a.name).join('\n') + (picked.length>8 ? `\n… và ${picked.length-8} app khác` : '');
+  const hasBloat = picked.some(a=>a.bloat);
   const how = appsData.platform === 'windows'
-    ? 'Windows sẽ hiện UAC, sau đó trình gỡ cài đặt chính thức của từng app sẽ chạy (có thể cần bấm Next/Uninstall).'
+    ? 'Windows sẽ hiện UAC một lần. App Store/cài sẵn được gỡ cho mọi tài khoản; app thường chạy trình gỡ chính thức (có thể cần bấm Next/Uninstall).'
+      + (hasBloat ? '\nĐồng thời tắt tính năng Windows tự cài lại app quảng cáo (Candy Crush, gợi ý Start…).' : '')
+      + '\nApp Microsoft có thể cài lại miễn phí từ Microsoft Store nếu cần.'
     : 'App đang mở sẽ được thoát. App và dữ liệu thừa được chuyển vào Thùng rác; mục thuộc hệ thống sẽ hỏi mật khẩu macOS.';
   if(!confirm(`Gỡ cài đặt ${picked.length} ứng dụng${leftovers?' kèm dữ liệu thừa':''}?\n\n${names}\n\n${how}`)) return;
   await api('/api/apps/uninstall', {method:'POST', body: JSON.stringify({ids: picked.map(a=>a.id), leftovers})});

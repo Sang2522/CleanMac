@@ -65,6 +65,7 @@ Windows.old, log CBS/DISM, memory dump, dọn WinSxS bằng DISM… Quyền Qu�
 - Quét sâu kiểu CleanMyMac: DMG/PKG, file lớn & cũ, Spotify/chat cache, AI models, bảo trì DNS/periodic
 - Homebrew dùng lệnh gốc `brew cleanup -s`; Docker không prune volume
 - Gỡ cài đặt ứng dụng kèm dữ liệu thừa (Application Support, Caches, Preferences, Containers, LaunchAgents…). macOS: thoát app rồi chuyển vào Thùng rác; Windows: chạy trình gỡ chính thức (MSI/UninstallString) qua một lần UAC
+- Windows: rà soát app Microsoft/Store cài sẵn (Candy Crush, Bing News, Clipchamp, Tips, Teams cá nhân, TikTok…), nút "Chọn app rác Microsoft", gỡ cho mọi tài khoản + gỡ bản provisioned và tắt tự cài lại app quảng cáo. Store, winget, Defender, codec, runtime luôn bị khóa
 - Dọn có chọn lọc + thử lại với quyền Quản trị
 - Gợi ý thoát Cursor/Chrome trước khi dọn dữ liệu app
 
